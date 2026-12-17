@@ -166,6 +166,9 @@ cmd_run() {
   cd "$SP" && BIGO_DEV_PORT="$DEV_PORT" ./bin/shank_lobby --zombies --dev "$@"
 }
 
+FAST_TESTS="test-devquest test-zombie-brain test-zombie-ecology"   # seconds; what watch runs on every save
+FULL_TESTS="$FAST_TESTS test-witness-ai-zombies"                  # + the zombie AI sim (~40 s under ASan)
+
 cmd_test() {
   need_sp
   local fail=0 suite="$FULL_TESTS"
