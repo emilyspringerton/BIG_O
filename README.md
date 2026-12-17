@@ -10,6 +10,11 @@ where acknowledging the apocalypse gets you canceled by the thought police. Buil
 your basement lab, weaponize the local fauna, and use tactical pheromone arrays to command a subterranean army of
 custom-spliced vectors to wage an algorithmic shadow war.
 
+> **Developing:** BIG_O is played in SHANKPIT's zombie sandbox. Start at [`DEVELOPING.md`](DEVELOPING.md):
+> `scripts/dev setup` (no sudo needed), `scripts/dev run` (spins up a local dev server on UDP 6971, then the game),
+> `scripts/dev watch` (rebuild + fast tests on every save). Inside the game, **J** opens the quest log, which
+> teaches the engine; [Tutorial 1](docs/tutorials/01_ZOMBIES_HEAR_GUNSHOTS.md) walks through adding a zombie behavior.
+
 > **Status: early code, not yet a playable game.** Working and tested: the witness/decorum rules core (PARENA -> C),
 > a headless co-op crew sim with scenario tests, the Act I Mission 1 rulebook (`core/mission.c`, scenarios 20-24), and the world sim (day/night clock, weather, day zombies + harvest; PARENA rules, REFLUX hooks for mods, scenarios 30-35, [`docs/B2_WORLD.md`](docs/B2_WORLD.md)).
 > A `day/` fork of PAPERCRAFT's SDL2 client + server builds (Linux/Windows, CI-bundled) with an in-game phone holding every

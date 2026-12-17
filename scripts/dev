@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# BIG_O developer front door. BIG_O is played in SHANKPIT's zombie sandbox, so this drives the SHANKPIT checkout
+# next to this one. Everything here is non-interactive and safe to run again; agents use the same commands.
+#
+#   scripts/dev doctor           what is installed, what is missing, and the command that fixes each gap
+#   scripts/dev setup [--mods]   install what is missing (apt if you have sudo, else a private prefix, no sudo);
+#                                clone SHANKPIT + PARENA beside BIG_O. --mods adds LLVM 18 for mod hot-swap
+#   scripts/dev build            build the client, the server and bin/devquest (incremental)
+#   scripts/dev run              start a local dev server, then the game in the zombie sandbox
+#   scripts/dev server           just the dev server (UDP 6971), in the foreground
+#   scripts/dev test [--fast]    quest engine, zombie brain + ecology, and (without --fast) the zombie AI sim
+#   scripts/dev shot [steps]     boot the game headless, run autopilot steps, save a PNG (needs xvfb-run)
+#   scripts/dev watch            rebuild + run the fast suites whenever a source file changes
+#   scripts/dev quests [args]    bin/devquest (list, next, show, new, check, board)
+#
+# Start here: BIG_O/DEVELOPING.md
+set -uo pipefail
+
+BIGO="$(cd "$(dirname "$0")/.." && pwd)"
+MONO="$(dirname "$BIGO")"
+SP="${SHANKPIT_DIR:-$MONO/SHANKPIT}"
+PARENA="${PARENA_DIR:-$MONO/PARENA}"
+PREFIX="$HOME/.local/opt/sysdev"
+LLVM="$HOME/.local/opt/llvm-toolchain"
+DEV_PORT="${BIGO_DEV_PORT:-6971}"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+GIT_BASE="${BIGO_GIT_BASE:-git@github.com:emilyspringerton}"
+
+[ -f "$PREFIX/env.sh" ] && . "$PREFIX/env.sh"
+
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+ok()   { printf '  \033[32mok\033[0m       %s\n' "$*"; }
+miss() { printf '  \033[31mmissing\033[0m  %s\n' "$1"; [ -n "${2:-}" ] && printf '           fix: %s\n' "$2"; }
+opt()  { printf '  \033[33moptional\033[0m %s\n' "$1"; [ -n "${2:-}" ] && printf '           fix: %s\n' "$2"; }
+die()  { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+have() { command -v "$1" >/dev/null 2>&1; }
+# headers by a real preprocessor run (pkg-config can fail on a transitive .pc the build never needs)
+has_header() { echo "#include <$1>" | gcc -E -x c - $(pkg-config --cflags sdl2 2>/dev/null) >/dev/null 2>&1; }
+need_sp() { [ -d "$SP" ] || die "no SHANKPIT checkout at $SP (run: scripts/dev setup)"; }
+
+# ---------------------------------------------------------------------------------------------------------------
+cmd_doctor() {
+  local bad=0
+  bold "BIG_O dev environment"
+  for t in gcc make git pkg-config; do
+    if have "$t"; then ok "$t"; else miss "$t" "sudo apt-get install -y build-essential git pkg-config"; bad=1; fi
+  done
+  if pkg-config --exists sdl2 2>/dev/null; then ok "SDL2 $(pkg-config --modversion sdl2)"; else miss "SDL2 headers" "scripts/dev setup"; bad=1; fi
+  if has_header SDL2/SDL_ttf.h; then ok "SDL2_ttf"; else miss "SDL2_ttf headers" "scripts/dev setup"; bad=1; fi
+  if has_header GL/glu.h; then ok "OpenGL + GLU headers"; else miss "OpenGL/GLU headers" "scripts/dev setup"; bad=1; fi
+  if [ -d "$SP/.git" ]; then ok "SHANKPIT at $SP"; else miss "SHANKPIT checkout" "scripts/dev setup"; bad=1; fi
+  if [ -d "$PARENA/.git" ]; then ok "PARENA at $PARENA"; else opt "PARENA checkout (rules regen, mods)" "scripts/dev setup"; fi
+  if have xvfb-run; then ok "xvfb-run (headless runs, scripts/dev shot)"; else opt "xvfb-run (headless runs)" "sudo apt-get install -y xvfb"; fi
+  if [ -x "$LLVM/usr/lib/llvm-18/bin/wasm-ld" ]; then ok "LLVM 18 (mods rebuild + hot-swap in game)"; else opt "LLVM 18 toolchain (mod hot-swap)" "scripts/dev setup --mods"; fi
+  if [ -d "$SP" ]; then
+    if [ -x "$SP/bin/shank_lobby" ] && [ -x "$SP/bin/shank_server" ]; then ok "built: bin/shank_lobby, bin/shank_server"
+    else opt "not built yet" "scripts/dev build"; fi
+    if [ -d "$SP/../EDITOR.GAME" ]; then ok "EDITOR.GAME (in-game NOTES editor)"; else opt "EDITOR.GAME (in-game NOTES editor; the game runs without it)" "git clone $GIT_BASE/EDITOR.GAME.git $MONO/EDITOR.GAME"; fi
+  fi
+  echo
+  if [ "$bad" = 0 ]; then bold "Ready. Next: scripts/dev build && scripts/dev run"; else bold "Missing pieces above. Run: scripts/dev setup"; fi
+  return $bad
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+SYS_PKGS="libsdl2-dev libsdl2-ttf-dev libgl-dev libglu1-mesa-dev libmbedtls-dev libx11-dev xvfb"
+# no sudo: the same packages unpacked into $PREFIX (verified on Ubuntu 24.04, see MONOREPO/BOOTSTRAP.md)
+PRIV_PKGS="libsdl2-dev libsdl2-2.0-0 libsdl2-ttf-dev libsdl2-ttf-2.0-0 libgl-dev libglx-dev libglu1-mesa-dev
+  libglu1-mesa libmbedtls-dev libmbedcrypto7t64 libmbedtls14t64 libmbedx509-1t64 libx11-dev x11proto-dev
+  libegl-dev libgles-dev libopengl-dev libopengl0"
+
+setup_private_prefix() {
+  bold "No sudo: unpacking dev packages into $PREFIX"
+  local tmp; tmp="$(mktemp -d)"
+  mkdir -p "$PREFIX"
+  ( cd "$tmp" && apt-get download $PRIV_PKGS >/dev/null ) || die "apt-get download failed (is this Debian/Ubuntu?)"
+  for d in "$tmp"/*.deb; do dpkg-deb -x "$d" "$PREFIX"; done
+  rm -rf "$tmp"
+  local lib="$PREFIX/usr/lib/x86_64-linux-gnu"
+  # the -dev .so links point at runtime libs that live in /usr/lib, not in the prefix
+  for l in "$lib"/*; do
+    [ -L "$l" ] && [ ! -e "$l" ] && [ -e "/usr/lib/x86_64-linux-gnu/$(readlink "$l")" ] && ln -sf "/usr/lib/x86_64-linux-gnu/$(readlink "$l")" "$l"
+  done
+  sed -i "s|^prefix=/usr\$|prefix=$PREFIX/usr|" "$lib"/pkgconfig/*.pc
+  cat > "$PREFIX/env.sh" <<EOF
+# BIG_O dev prefix (no sudo), written by BIG_O/scripts/dev setup. Source it: . $PREFIX/env.sh
+P=$PREFIX/usr
+export CPATH="\$P/include:\$P/include/x86_64-linux-gnu\${CPATH:+:\$CPATH}"
+export LIBRARY_PATH="\$P/lib/x86_64-linux-gnu\${LIBRARY_PATH:+:\$LIBRARY_PATH}"
+export LD_LIBRARY_PATH="\$P/lib/x86_64-linux-gnu\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+export PKG_CONFIG_PATH="\$P/lib/x86_64-linux-gnu/pkgconfig\${PKG_CONFIG_PATH:+:\$PKG_CONFIG_PATH}"
+export PATH="\$P/bin:\$PATH"
+unset P
+EOF
+  grep -q "$PREFIX/env.sh" "$HOME/.bashrc" 2>/dev/null || echo "[ -f $PREFIX/env.sh ] && . $PREFIX/env.sh" >> "$HOME/.bashrc"
+  . "$PREFIX/env.sh"
+}
+
+setup_llvm() {
+  [ -x "$LLVM/usr/lib/llvm-18/bin/wasm-ld" ] && { ok "LLVM 18 already at $LLVM"; return; }
+  bold "LLVM 18 (for rebuilding mods to WASM while the game runs) -> $LLVM"
+  local tmp; tmp="$(mktemp -d)"
+  mkdir -p "$LLVM"
+  ( cd "$tmp" && apt-get download llvm-18 lld-18 libllvm18 liblld-18 >/dev/null ) || die "apt-get download llvm-18 failed"
+  for d in "$tmp"/*.deb; do dpkg-deb -x "$d" "$LLVM"; done
+  rm -rf "$tmp"
+}
+
+cmd_setup() {
+  if pkg-config --exists sdl2 2>/dev/null && has_header SDL2/SDL_ttf.h && has_header GL/glu.h; then
+    ok "dev packages already present"
+  elif sudo -n true 2>/dev/null; then
+    bold "Installing dev packages with apt"
+    sudo apt-get update -qq && sudo apt-get install -y $SYS_PKGS
+  else
+    setup_private_prefix
+  fi
+  for r in SHANKPIT PARENA; do
+    if [ -d "$MONO/$r/.git" ]; then ok "$r present"
+    else bold "Cloning $r"; git clone --filter=blob:none "$GIT_BASE/$r.git" "$MONO/$r" || die "clone $r failed"; fi
+  done
+  [[ " $* " == *" --mods "* ]] && setup_llvm
+  echo; cmd_doctor
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+cmd_build() {
+  need_sp
+  bold "Building (incremental, $JOBS jobs): server, client, devquest"
+  make -C "$SP" -j"$JOBS" server lobby bin/devquest 2>&1 | grep -E "error|Linking|Error" || true
+  [ "${PIPESTATUS[0]}" = 0 ] || die "build failed: make -C $SP server lobby shows the full log"
+  ok "$SP/bin/shank_lobby"; ok "$SP/bin/shank_server"; ok "$SP/bin/devquest"
+}
+
+server_up() { # 0 when something already owns the dev port
+  python3 - "$DEV_PORT" <<'EOF' 2>/dev/null
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("127.0.0.1", int(sys.argv[1]))); sys.exit(1)
+except OSError:
+    sys.exit(0)
+EOF
+}
+
+start_dev_server() {
+  mkdir -p "$SP/var/dev"
+  if server_up; then ok "dev server already running on UDP $DEV_PORT"; return; fi
+  bold "Spinning up the development server (zombie sandbox, UDP $DEV_PORT)"
+  ( cd "$SP" || exit 1
+    nohup ./bin/shank_server --zombies --port "$DEV_PORT" > var/dev/server.log 2>&1 &
+    echo $! > var/dev/server.pid )
+  for _ in $(seq 1 50); do server_up && break; sleep 0.1; done
+  if server_up; then ok "dev server pid $(cat "$SP/var/dev/server.pid"), log $SP/var/dev/server.log"
+  else miss "dev server did not come up" "tail $SP/var/dev/server.log"; fi
+}
+
+cmd_server() { need_sp; cd "$SP" && exec ./bin/shank_server --zombies --port "$DEV_PORT"; }
+
+cmd_run() {
+  need_sp
+  [ -x "$SP/bin/shank_lobby" ] || cmd_build
+  start_dev_server
+  bold "Starting BIG_O (zombie sandbox). J = quest log, Shift+M = put BRAWLPIT away"
+  echo "  other players / agents join the dev server with: $SP/bin/shank_lobby --host 127.0.0.1 --port $DEV_PORT"
+  cd "$SP" && ./bin/shank_lobby --zombies "$@"
+}
+
+FAST_TESTS="test-devquest test-zombie-brain test-zombie-ecology"   # seconds; what watch runs on every save
+FULL_TESTS="$FAST_TESTS test-witness-ai-zombies"                  # + the zombie AI sim (~40 s under ASan)
+
+cmd_test() {
+  need_sp
+  local fail=0 suite="$FULL_TESTS"
+  [ "${1:-}" = "--fast" ] && suite="$FAST_TESTS"
+  for t in $suite; do
+    if make -C "$SP" -s "$t" >/tmp/bigo-dev-$t.log 2>&1; then ok "$t"; else miss "$t" "less /tmp/bigo-dev-$t.log"; fail=1; fi
+  done
+  return $fail
+}
+
+# scripts/dev shot [out.png] [autopilot steps]. Default steps: boot, put BRAWLPIT away, look.
+cmd_shot() {
+  need_sp
+  have xvfb-run || die "needs xvfb-run (sudo apt-get install -y xvfb)"
+  [ -x "$SP/bin/shank_lobby" ] || cmd_build
+  local out="${1:-$SP/var/dev/shot.png}"
+  case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+  local steps="${2:-9000:key:shift+m;11000:shot:$out;11500:quit}"
+  mkdir -p "$(dirname "$out")" "$SP/var/dev"
+  ( cd "$SP" && DEVQUEST_RECORD="var/dev/shot-completions.jsonl" SHANKPIT_AUTOPILOT="$steps" timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" \
+      ./bin/shank_lobby --zombies > var/dev/shot.log 2>&1 )
+  grep -E "AUTOPILOT|DEVQUEST" "$SP/var/dev/shot.log" | sed 's/^/  /'
+  [ -f "$out" ] && ok "$out" || die "no screenshot; log: $SP/var/dev/shot.log"
+}
+
+# poll mtimes (no inotify dependency); rebuild + fast tests on change
+cmd_watch() {
+  need_sp
+  bold "Watching $SP/{packages,apps,quests} and PARENA/stdlib/shankpit. Ctrl+C to stop."
+  local last=""
+  while true; do
+    local now
+    now="$(find "$SP/packages" "$SP/apps" "$SP/quests" "$PARENA/stdlib/shankpit" -type f \
+             \( -name '*.c' -o -name '*.h' -o -name '*.quest' -o -name '*.prn' \) -newer "$SP/Makefile" \
+             -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)"
+    if [ "$now" != "$last" ]; then
+      last="$now"
+      clear; date '+%H:%M:%S'
+      cmd_build && cmd_test --fast && (cd "$SP" && ./bin/devquest list | tail -1)
+      echo "  (fast suites only; the full zombie AI suite: scripts/dev test)"
+    fi
+    sleep 1
+  done
+}
+
+cmd_quests() { need_sp; [ -x "$SP/bin/devquest" ] || make -C "$SP" -s bin/devquest; cd "$SP" && exec ./bin/devquest "$@"; }
+
+case "${1:-}" in
+  doctor) shift; cmd_doctor "$@" ;;
+  setup)  shift; cmd_setup "$@" ;;
+  build)  shift; cmd_build "$@" ;;
+  run)    shift; cmd_run "$@" ;;
+  server) shift; cmd_server "$@" ;;
+  test)   shift; cmd_test "$@" ;;
+  shot)   shift; cmd_shot "$@" ;;
+  watch)  shift; cmd_watch "$@" ;;
+  quests|quest) shift; cmd_quests "$@" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

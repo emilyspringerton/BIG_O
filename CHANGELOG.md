@@ -1,3 +1,6 @@
+## 2026-12-17
+- feat(dev): **a developer front door.** `scripts/dev doctor|setup|build|run|server|test|shot|watch|quests`, non-interactive so agents use the same commands. `setup` installs with apt when sudo works, otherwise unpacks the same packages into `~/.local/opt/sysdev` (verified on a no-sudo Ubuntu 24.04 box), and clones SHANKPIT + PARENA beside BIG_O; `--mods` adds LLVM 18 for in-game mod hot-swap. `run` spins up a local dev server (`shank_server --zombies`, UDP 6971, `SHANKPIT/var/dev/server.log`) and then the game. `watch` rebuilds incrementally and runs the fast suites (3 s) on every save. `shot` boots the game headless through SHANKPIT's new `SHANKPIT_AUTOPILOT` and saves a PNG. `DEVELOPING.md` is the human guide. `docs/tutorials/01_ZOMBIES_HEAR_GUNSHOTS.md` is Tutorial 1 for quest `bigo.100` in SHANKPIT's new quest log; its code was applied, passed its quest test and the existing zombie suite, then removed so the quest stays open. README points at all of it.
+
 # CHANGELOG
 
 ## 2026-10-15
