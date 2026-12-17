@@ -32,12 +32,11 @@ BIG_O/scripts/dev build        # first build takes ~2 minutes; after that only w
 BIG_O/scripts/dev run
 ```
 
-`run` does two things:
-
-1. **Spins up a development server.** It's the zombie sandbox on UDP port 6971, logging to
-   `SHANKPIT/var/dev/server.log`. Other people and agents can join it with
-   `SHANKPIT/bin/shank_lobby --host <your-ip> --port 6971`.
-2. **Starts the game** in the zombie sandbox.
+`run` starts the game with `--dev`. The first thing the game does is **spin up a development server**: the
+zombie sandbox on UDP port 6971, logging to `SHANKPIT/var/dev/server.log`. A banner at the bottom of the screen
+says so while it starts and once it's ready. Other people and agents can join it with
+`SHANKPIT/bin/shank_lobby --host <your-ip> --port 6971`. When you quit the game, the server stops too. If one is
+already running, it's reused. (On Windows, `--dev` can't start the server yet; run `shank_server --zombies` yourself.)
 
 The game boots with BRAWLPIT (an arcade game) in front of the world. **Shift+M** puts it away. **J** opens
 the quest log.

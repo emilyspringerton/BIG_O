@@ -6,7 +6,7 @@
 #   scripts/dev setup [--mods]   install what is missing (apt if you have sudo, else a private prefix, no sudo);
 #                                clone SHANKPIT + PARENA beside BIG_O. --mods adds LLVM 18 for mod hot-swap
 #   scripts/dev build            build the client, the server and bin/devquest (incremental)
-#   scripts/dev run              start a local dev server, then the game in the zombie sandbox
+#   scripts/dev run              the game in the zombie sandbox; it spins up a local dev server itself (--dev)
 #   scripts/dev server           just the dev server (UDP 6971), in the foreground
 #   scripts/dev test [--fast]    quest engine, zombie brain + ecology, and (without --fast) the zombie AI sim
 #   scripts/dev shot [steps]     boot the game headless, run autopilot steps, save a PNG (needs xvfb-run)
@@ -161,14 +161,10 @@ cmd_server() { need_sp; cd "$SP" && exec ./bin/shank_server --zombies --port "$D
 cmd_run() {
   need_sp
   [ -x "$SP/bin/shank_lobby" ] || cmd_build
-  start_dev_server
-  bold "Starting BIG_O (zombie sandbox). J = quest log, Shift+M = put BRAWLPIT away"
-  echo "  other players / agents join the dev server with: $SP/bin/shank_lobby --host 127.0.0.1 --port $DEV_PORT"
-  cd "$SP" && ./bin/shank_lobby --zombies "$@"
+  bold "Starting BIG_O in the zombie sandbox. The game spins up its own dev server (--dev, UDP $DEV_PORT)."
+  echo "  J = quest log, Shift+M = put BRAWLPIT away. Others join with: $SP/bin/shank_lobby --host <your-ip> --port $DEV_PORT"
+  cd "$SP" && BIGO_DEV_PORT="$DEV_PORT" ./bin/shank_lobby --zombies --dev "$@"
 }
-
-FAST_TESTS="test-devquest test-zombie-brain test-zombie-ecology"   # seconds; what watch runs on every save
-FULL_TESTS="$FAST_TESTS test-witness-ai-zombies"                  # + the zombie AI sim (~40 s under ASan)
 
 cmd_test() {
   need_sp
