@@ -129,6 +129,87 @@ Recommendation: option 2. Every later quest (DNA pickup, crystals on the ground,
 3-D world interaction that already has engine support (`world_items.c`, `PARENA/stdlib/big_o/harvest_rules.prn`,
 `item_drop_mod.prn`, `inventory_mod.prn`). The 3301 id is in the forest family either way.
 
+## DevQuests 13 and up
+
+Quest files: SHANKPIT `quests/bigo.400`-`bigo.530`, one per quest. Each file has a dev text (the body, for whoever
+builds it) and a `player_text:` line (what a player reads). The player text is an English source: the translation
+module (quest 15) will key it `quest.<id>.player`. A quest completes only when its event fires or its check passes.
+The one exception is life quests themselves (quest 20's feature), which players complete on their honour, by design.
+
+| # | Quest | Quest file | Final REFLUX id | Check | Needs |
+|---|---|---|---|---|---|
+| 13 | Add a Fighter (BRAWLPIT, repeatable) | `bigo.400.add-a-fighter` | 1102 `BP_CHARACTER_ADDED` | `make check-brawlpit-fighters` | - |
+| 14 | Two Voices | `bigo.410.two-voices` | - | `make check-quest-texts` | - |
+| 15 | Every Tongue | `bigo.420.every-tongue` | - | `make check-translations` | 14 |
+| 16 | Glyphs | `bigo.430.glyphs` | - | `make test-glyphs` | 15 |
+| 17 | Front Door | `bigo.440.front-door` | 3371 `SAVE_RESTORED` (3370 `SETTINGS_READY` on the way) | - | - |
+| 18 | Hats Across | `bigo.450.hats-across` | 3372 `COSMETIC_EQUIPPED`, a = 1 (made in BRAWLPIT) | - | - |
+| 19 | Make Your Own | `bigo.460.make-your-own` | 3373 `COSMETIC_CREATED` | - | 18 |
+| 20 | Life Quest | `bigo.470.life-quest` | 3374 `LIFEQUEST_COMPLETED` | - | 14 |
+| 21 | Earned Look | `bigo.480.earned-look` | - | `make test-soulbound` | 18, 20 |
+| 22 | Grove | `bigo.490.grove` | 3303 `FOREST_TREES_GENERATED` | `make test-grove` | - |
+| 23 | The Construct Is the Lab | `bigo.500.the-construct-is-the-lab` | 3375 `LAB_BOOTED` | `make test-lab-exits` | 1, 19, 24 |
+| 24 | Open Scenes | `bigo.510.open-scenes` | 1300 `SCENE_REGISTERED` (new engine family 1300-1399) | `make test-scene-sync` | - |
+| 25 | Open Season | `bigo.520.open-season` | 3380 `FOREST_PLAYER_KILLED` | `make test-death-drop` | 1 |
+| 26 | More Woods (blocker) | `bigo.530.more-woods` | 3381 `FOREST_INSTANCE_SPAWNED` | `make test-forest-instances` | 25 |
+
+The design doc's dotted names map onto these ids. Each id's comment in `SHANKPIT/packages/reflux/reflux_runtime.h`
+and in its quest file gives the dotted name:
+
+- 1102 is brawlpit.character.added, in BRAWLPIT's own 1100-1199 family, since the BRAWLPIT module dispatches it.
+- 3303 is in the forest's 3300-3319 family, since the forest module will grow the trees.
+- engine.scene.registered had no home, so it got a new host-only engine scene family, 1300-1399.
+
+Quest 17 has two events (settings ready, save restored), but a quest completes on one, so it completes on the
+second.
+
+Only 1102 has a dispatcher today. Every other id is RESERVED, and building its dispatcher is that quest's work. The
+check targets for quests 14, 15, 16, 21 and 22-26 do not exist yet; writing each one is part of its quest.
+
+### Quest 13, as built (2026-12-18)
+
+**LAMPWING** is fighter 10, the night-shift moth courier: BRAWLPIT's eleventh fighter and the first with a move set
+and an animation set of its own. The other ten share the duck's moves and differ only in stats. The design is
+original; fighting-game references informed nothing but the idea of a combo string.
+
+| Slot | Duck set (fighters 0-9) | LAMPWING |
+|---|---|---|
+| Neutral special | QUACK SHOTGUN (3 pellets) | LANTERN DROP: a still lantern mine, one at a time, 9% on contact |
+| Side special | TUXEDO DASH-PUNCH (lunges itself) | SILK TETHER: reels the opponent in and holds it 22 frames |
+| Air up special | FLAP (a vertical burst) | MOTH GLIDE: a short rise, then a long, steerable, slow glide |
+| Shield special | DODGE ROLL (a slide) | CANDLE BLINK: an instant 7-unit teleport backward, invulnerable |
+| Ground attack | JAB | WING STRING: jab, jab, SPIRAL LIFT launcher. TETHER into the string combos |
+| Animation | the duck atlas (`duck.png`) | a moth drawn from code in 13 poses: no atlas, no art download |
+
+Where the pieces are:
+
+- **Source:** `PARENA/stdlib/brawlpit/`. The move table and `own-moveset?` are in `bp_data.prn`, the moves in
+  `bp_phys*.prn`, and the rig in `bp_view.prn`.
+- **Module:** the BRAWLPIT level module SHANKPIT commits. It dispatches 1102 (10, 6 of 6 slots, 11 fighters) on its
+  first tick.
+- **Tests:**
+  - PARENA `tests/brawlpit_fighters_test.mjs` (33) proves every slot behaves differently.
+  - SHANKPIT `make test-brawlpit-fighters` (12) drives the committed module through the real fighter select.
+  - The parity run for fighters 0-9 against BRAWLPIT's C engine is still bit-identical.
+- **Seen live:** in the real client under Xvfb, the level announced 1102 on load and the journal toasted the
+  completion.
+- **DevQuest:** quest 13 is repeatable (`repeat: a`, new in DEVQUEST), so the next fighter with its own set completes
+  it again.
+
+Not done:
+
+- WOTAN's web copy of BRAWLPIT (`WOTAN/BRAWLPIT/brawlpit.wasm`) is not rebuilt. Pushing to WOTAN main needs the
+  founder's go-ahead.
+- LAMPWING has no select-screen portrait in `sprites.png`. The select card draws its rig instead.
+- No balance pass has been done beyond the tests.
+
+### Blocking quest 14
+
+Nothing in the code blocks it. Quest 14 is engine work in DEVQUEST: read `player_text:`, show it in the journal, and
+write `make check-quest-texts`. The 30 older quest files then need a player text each. Writing that text is a content
+job: what does a player read for "Hot-swap a mod"? Without the translation module (15), it ships as English source
+text.
+
 ## Later chain (not in the Steam slice)
 
 - GFD Nexus auction house across servers

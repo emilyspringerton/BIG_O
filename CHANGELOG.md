@@ -1,6 +1,7 @@
 # CHANGELOG
 
 ## 2026-12-18
+- docs: **DevQuests 13 and up** (`docs/CORE_LOOP_AND_LOOT.md`). The table for quests 13-26 has each final REFLUX id, check and dependency (SHANKPIT `quests/bigo.400`-`bigo.530`). Quest 13 is built: LAMPWING, BRAWLPIT's first fighter with its own move set and animation set (PARENA f152692, SHANKPIT d638752). The section ends with what quest 14 needs.
 - docs: **core loop and loot design** (`docs/CORE_LOOP_AND_LOOT.md`): the founder's Steam-slice design, with the DevQuest chain's final REFLUX ids (3300-3399) and quest files (SHANKPIT `quests/bigo.200`-`bigo.310`), quest 1 as built (the forest level from the lab's FOREST GATE), the open decision blocking quest 2 (2-D level vs 3-D scene for forest zombies), and the missing PARENA translation module.
 
 ## 2026-12-17

@@ -18,6 +18,8 @@ custom-spliced vectors to wage an algorithmic shadow war.
 > **Steam slice (2026-12-18):** the core loop (lab -> forest -> loot -> clone/enchant -> deeper forest) is
 > [`docs/CORE_LOOP_AND_LOOT.md`](docs/CORE_LOOP_AND_LOOT.md), built quest by quest as a 12-quest DevQuest chain. Quest 1
 > works: the lab's FOREST GATE opens the forest (a PARENA WASM level). Zombies, DNA, crystals and items are not built yet.
+> DevQuests 13-26 (fighters, localisation, saves, cosmetics, life quests, the grove, the lab as menu, shared forest)
+> follow in the same doc; quest 13 works: LAMPWING, BRAWLPIT's first fighter with its own moves and animation set.
 
 > **Status: early code, not yet a playable game.** Working and tested: the witness/decorum rules core (PARENA -> C),
 > a headless co-op crew sim with scenario tests, the Act I Mission 1 rulebook (`core/mission.c`, scenarios 20-24), and the world sim (day/night clock, weather, day zombies + harvest; PARENA rules, REFLUX hooks for mods, scenarios 30-35, [`docs/B2_WORLD.md`](docs/B2_WORLD.md)).
