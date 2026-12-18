@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## 2026-12-18
+- docs: **core loop and loot design** (`docs/CORE_LOOP_AND_LOOT.md`): the founder's Steam-slice design, with the DevQuest chain's final REFLUX ids (3300-3399) and quest files (SHANKPIT `quests/bigo.200`-`bigo.310`), quest 1 as built (the forest level from the lab's FOREST GATE), the open decision blocking quest 2 (2-D level vs 3-D scene for forest zombies), and the missing PARENA translation module.
+
 ## 2026-12-17
 - feat(dev): **a developer front door.** `scripts/dev doctor|setup|build|run|server|test|shot|watch|quests`, non-interactive so agents use the same commands. `setup` installs with apt when sudo works, otherwise unpacks the same packages into `~/.local/opt/sysdev` (verified on a no-sudo Ubuntu 24.04 box), and clones SHANKPIT + PARENA beside BIG_O; `--mods` adds LLVM 18 for in-game mod hot-swap. `run` starts the game with SHANKPIT's new `--dev`: the game itself spins up a local dev server (`shank_server --zombies`, UDP 6971, `SHANKPIT/var/dev/server.log`), shows it starting on screen and stops it on exit. `watch` rebuilds incrementally and runs the fast suites (3 s) on every save. `shot` boots the game headless through SHANKPIT's new `SHANKPIT_AUTOPILOT` and saves a PNG. `DEVELOPING.md` is the human guide. `docs/tutorials/01_ZOMBIES_HEAR_GUNSHOTS.md` is Tutorial 1 for quest `bigo.100` in SHANKPIT's new quest log; its code was applied, passed its quest test and the existing zombie suite, then removed so the quest stays open. README points at all of it.
 
